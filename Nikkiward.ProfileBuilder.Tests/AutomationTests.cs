@@ -25,6 +25,7 @@ internal static class AutomationTests
         ("the Whimbox link reports a missing or lost backend as offline", WhimboxOffline),
         ("the Whimbox link recovers from a backend that leaves mid-handshake", WhimboxHandshakeRaces),
         ("the Whimbox link keeps what the backend announces mid-handshake", WhimboxHandshakeNews),
+        ("a Whimbox session that changed while it was looked up is taken as it is now", WhimboxLookupNews),
         ("automation buttons follow what is safe right now", PageRules),
         ("the automation page state serializes for the page", PageStateSerializes),
         ("automation is a routed destination with an optional tab", RouteAndOptionalTab),
@@ -481,6 +482,33 @@ internal static class AutomationTests
         Require(await retried.ConnectAsync() && retried.Snapshot() is { SessionBusy: false, Run: null }, "the second starts clean");
     }
 
+    private static async Task WhimboxLookupNews()
+    {
+        // The link joined before the Whimbox program had made its session, so a run first asks which session
+        // there is. The session's task ends while that answer is being prepared: the answer still says busy,
+        // and the word that the session is free, sent ahead of it, is the only one there will be.
+        var socket = new FakeSocket { Sessions = "[]" };
+        await using var link = new WhimboxLink(_ => Task.FromResult<IRpcSocket>(socket));
+        Require(await link.ConnectAsync(), "connected before there is a session");
+        socket.Sessions = """[{"session_id":"sess_default","name":"default","profile":"default","state":"RUNNING"}]""";
+        socket.AnnounceBefore = ("session.list", "event.session.state", new { session_id = "sess_default", state = "IDLE" });
+        await link.RunAsync(WhimboxLink.OneDragon);
+        Require(link.Snapshot() is { SessionBusy: false, Run: { TaskId: "task_1" } }, "a session that became free while it was looked up is used");
+
+        // A session that closed in that time is not used, and the next run asks again.
+        var closing = new FakeSocket { Sessions = "[]" };
+        await using var second = new WhimboxLink(_ => Task.FromResult<IRpcSocket>(closing));
+        Require(await second.ConnectAsync(), "connected");
+        closing.Sessions = """[{"session_id":"sess_default","name":"default","profile":"default","state":"IDLE"}]""";
+        closing.AnnounceBefore = ("session.list", "event.session.state", new { session_id = "sess_default", state = "CLOSED" });
+        await Refuses<AutomationException>(() => second.RunAsync(WhimboxLink.OneDragon), "a session that closed while it was looked up");
+        Require(closing.Methods.All(method => method != "task.run"), "nothing is started in it");
+        closing.Sessions = """[{"session_id":"sess_new","name":"default","profile":"default","state":"IDLE"}]""";
+        closing.AnnounceBefore = null;
+        await second.RunAsync(WhimboxLink.OneDragon);
+        Require(closing.Sent.Last().GetProperty("params").GetProperty("session_id").GetString() == "sess_new", "the next run goes to the session that exists now");
+    }
+
     private static Task PageRules()
     {
         var ready = new AutomationToolState(AutomationToolStatus.Ready, @"D:\Tools\MaaNikki\MaaNikki.exe", "0.9.52");
@@ -673,6 +701,9 @@ internal static class AutomationTests
         /// <summary>Right behind the answer to this method, the backend announces this.</summary>
         public (string Method, string Event, object Parameters)? AnnounceAfter { get; init; }
 
+        /// <summary>Just ahead of the answer to this method, the backend announces this.</summary>
+        public (string Method, string Event, object Parameters)? AnnounceBefore { get; set; }
+
         public bool Disposed { get; private set; }
 
         public JsonElement[] Sent
@@ -730,6 +761,7 @@ internal static class AutomationTests
                 "task.stop" => """{"ok":true}""",
                 _ => "null",
             };
+            if (AnnounceBefore is { } early && early.Method == method) Notify(early.Event, early.Parameters);
             Answer($$"""{"jsonrpc":"2.0","id":{{id}},"result":{{result}}}""");
             if (AnnounceAfter is { } news && news.Method == method) Notify(news.Event, news.Parameters);
             if (method == CloseAfter) Close();

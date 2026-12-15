@@ -228,6 +228,7 @@ internal sealed class WhimboxLink : IAsyncDisposable
     private const int LogLines = 200;
     private const int MaxTools = 300;
     private const int MaxHeardWhileJoining = 256;
+    private const int MaxStatesKept = 16;
     private readonly Func<CancellationToken, Task<IRpcSocket>> _connect;
     private readonly TimeSpan _reply;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -238,6 +239,10 @@ internal sealed class WhimboxLink : IAsyncDisposable
     // What the backend announced while a connection was still asking its first questions, oldest first.
     // Not null only during that time.
     private Queue<(string Method, JsonElement Parameters)>? _heardWhileJoining;
+    // The session states announced lately, numbered in the order they came. An answer about the sessions can
+    // be older than a state announced after its question went out, whichever of the two arrived first.
+    private readonly Queue<(long Order, JsonElement State)> _statesAnnounced = new();
+    private long _lastStateOrder;
     private WhimboxTool[] _tools = [];
     private WhimboxRun? _run;
     private string? _sessionId;
@@ -317,13 +322,14 @@ internal sealed class WhimboxLink : IAsyncDisposable
     {
         JsonRpcConnection rpc;
         string? session;
+        long asked;
         lock (_gate)
         {
             rpc = _rpc ?? throw new AutomationException("奇想盒还没有运行。");
             if (_run is not null || _sessionBusy) throw new AutomationException("奇想盒正在执行别的任务。");
             if (!_tools.Any(tool => tool.Id == toolId && !tool.NeedsInput))
                 throw new AutomationException("这个功能需要在奇想盒里填写参数后运行。");
-            session = _sessionId;
+            (session, asked) = (_sessionId, _lastStateOrder);
         }
 
         if (session is null)
@@ -335,6 +341,12 @@ internal sealed class WhimboxLink : IAsyncDisposable
             {
                 if (_rpc != rpc) throw new AutomationException("奇想盒的连接已断开。");
                 (_sessionId, _sessionBusy) = (found, busy);
+                // Read again after the answer, what was announced since the question went out leaves the
+                // session as it is now: free again, or closed and not there to run in.
+                foreach (var (order, state) in _statesAnnounced)
+                    if (order > asked) Apply("event.session.state", state);
+                if (_sessionId != found) found = null;
+                busy = _sessionBusy;
             }
 
             session = found ?? throw new AutomationException("奇想盒还没准备好。请先等它的主窗口出现。");
@@ -417,6 +429,12 @@ internal sealed class WhimboxLink : IAsyncDisposable
                     heard.Enqueue((method, parameters));
                 }
                 return;
+            }
+
+            if (method == "event.session.state")
+            {
+                _statesAnnounced.Enqueue((++_lastStateOrder, parameters));
+                if (_statesAnnounced.Count > MaxStatesKept) _statesAnnounced.Dequeue();
             }
 
             if (!Apply(method, parameters)) return;
