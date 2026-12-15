@@ -83,17 +83,23 @@ public sealed partial class MainPageViewModel
         _profileBuildResult?.Candidates.Any(c => c.State == InstallationCandidateState.Downloading) == true;
     public string HomeTaskText => IsChannelStoreBusy ? ChannelStoreStatusText : DownloadStatusText;
 
+    // While a check is in flight the launch gate stays closed and reports Blocked, even when the verdict it
+    // still holds is a pass. The home pages show that moment as the check it is; otherwise a healthy install
+    // flashes a failure on every launch. What the gate decides, and when launching is allowed, is untouched.
+    private bool RecheckingVerifiedInstall => IsBusy && LaunchButtonState == LaunchButtonState.Blocked &&
+        RuntimeBlockCode is null && _preflightResult is { StaticIdentityPassed: true };
+
     public LaunchButtonState HomeState =>
 #if DEBUG
         HomePreview.State ??
 #endif
-        LaunchButtonState;
+        (RecheckingVerifiedInstall ? LaunchButtonState.Checking : LaunchButtonState);
     public string HomeLaunchLabel => HomeState.Label();
     public string HomeLaunchDetail =>
 #if DEBUG
         HomePreview.State.HasValue ? HomeState.Label() :
 #endif
-        LaunchButtonDetail;
+        RecheckingVerifiedInstall ? "正在核对本机安装与组件签名。" : LaunchButtonDetail;
     public string HomeLaunchConclusion => Features.Launcher.Skins.HomeOverlayState.From(this).Conclusion;
     public bool HomeLaunchEnabled =>
 #if DEBUG

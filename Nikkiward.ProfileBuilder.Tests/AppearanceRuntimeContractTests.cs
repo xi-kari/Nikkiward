@@ -45,6 +45,7 @@ internal static class AppearanceRuntimeContractTests
         (nameof(PageNavigationBeforeState), PageNavigationBeforeState),
         (nameof(WebPageFallbackSurvivesLaterErrors), WebPageFallbackSurvivesLaterErrors),
         (nameof(WebHomeStateMatchesLauncher), WebHomeStateMatchesLauncher),
+        (nameof(HomeShowsRecheckAsChecking), HomeShowsRecheckAsChecking),
         (nameof(HomeOverlayFixtureMatchesNative), HomeOverlayFixtureMatchesNative),
         (nameof(HomeOverlayDistinguishesFailedChecks), HomeOverlayDistinguishesFailedChecks),
         (nameof(HomeOverlayShowsNativeChecks), HomeOverlayShowsNativeChecks),
@@ -896,6 +897,31 @@ internal static class AppearanceRuntimeContractTests
             Assert(serialized.GetProperty("state").GetString() == kind.ToString() &&
                 serialized.GetProperty("visual").GetString() == visual, kind.ToString());
         }
+        return Task.CompletedTask;
+    }
+
+    private static Task HomeShowsRecheckAsChecking()
+    {
+        var busy = typeof(MainPageViewModel).GetField("_isBusy",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var fresh = new MainPageViewModel(new JsonUserSettingsStore(Path.GetTempPath()),
+            new WindowsInstallationInspector(), new RedactedDiagnosticReportExporter());
+        Assert(fresh.LaunchButtonState == LaunchButtonState.Checking, "a new model is still checking");
+
+        var verified = OverlaySampleModel(false);
+        Assert(verified.HomeState == LaunchButtonState.Ready, "a verified install can launch");
+        busy.SetValue(verified, true);
+        Assert(verified.LaunchButtonState == LaunchButtonState.Blocked && !verified.HomeLaunchEnabled,
+            "the gate stays closed while the install is checked again");
+        var home = WebHomeState.Create(verified, "dark", 0xffabcdef, false, []);
+        Assert(home.State == LaunchButtonState.Checking && home.Visual == "checking" && home.Busy && !home.Enabled &&
+            home.LaunchLabel == LaunchButtonState.Checking.Label() && home.Detail == fresh.LaunchButtonDetail,
+            "the home pages read that moment as a check, in the gate's own words");
+
+        var refused = OverlaySampleModel(true);
+        busy.SetValue(refused, true);
+        Assert(refused.HomeState == refused.LaunchButtonState && refused.HomeState != LaunchButtonState.Checking &&
+            refused.HomeLaunchDetail == refused.LaunchButtonDetail, "a failed install keeps its verdict meanwhile");
         return Task.CompletedTask;
     }
 
