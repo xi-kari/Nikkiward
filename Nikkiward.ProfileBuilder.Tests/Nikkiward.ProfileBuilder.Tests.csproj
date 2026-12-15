@@ -147,6 +147,8 @@
     <Compile Include="WishHistoryDomainTests.cs" />
     <Compile Include="..\Nikkiward\Features\Pages\Settings\*.cs" Exclude="..\Nikkiward\Features\Pages\Settings\*.Native.cs" LinkBase="Features\Pages\Settings" />
     <Compile Include="SettingsPageTests.cs" />
+    <Compile Include="..\Nikkiward\Features\Automation\*.cs" Exclude="..\Nikkiward\Features\Automation\*.xaml.cs" LinkBase="Features\Automation" />
+    <Compile Include="AutomationTests.cs" />
     <Compile Include="UpdateReleaseTests.cs" />
     <Compile Include="ContractRefreshTool.cs" />
     <Compile Include="FakeInstall.cs" />

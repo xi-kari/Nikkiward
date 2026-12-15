@@ -1,6 +1,6 @@
 # 功能页面
 
-入口为 `Nikkiward/Web/pages/index.html`。六个目的地是 home、gallery、favorites、journal、wish、settings。home 返回启动页。其余目的地在 MainPage 的页面登记表查找适配器，五个功能目的地均使用网页。官方手账浏览器与照片工坊各有自己的宿主。
+入口为 `Nikkiward/Web/pages/index.html`。六个常驻目的地是 home、gallery、favorites、journal、wish、settings，另有一个按需出现的 automation。home 返回启动页。其余目的地在 MainPage 的页面登记表查找适配器，功能目的地均使用网页。官方手账浏览器、照片工坊与内嵌的 MaaNikki 界面各有自己的宿主。
 
 ## 新增页面
 
@@ -29,6 +29,23 @@
 挂载只发生在进入路由时。返回的函数接收首份及后续状态。切走时 unmount 负责取消页面的订阅、定时器及异步工作，底座随后清空 DOM 和命令。路由、模块、皮肤与明暗由原生发送，底座更新 html 的 data-skin、data-tone。数据变化时原生调用当前宿主的 Refresh。页面用 `send(action, fields)` 发送 `{page, action, …fields}`，原生检查来源、当前页面及该适配器白名单，再交给处理器。顶栏和命令面板直接发送 `{action:'navigate', to:'journal'}`，无需等待页面状态。模块内可使用 `send('navigate', {to:'journal'})`；这类消息带有 `page`，宿主只接受当前就绪页面的请求。可恢复的文件错误显示在当前页面，宿主、模块载入、适配器取状态或序列化失败时，内容区显示失败原因，并提供重试和回首页，原因在启动检查的「功能页面」中查看。
 
 方块容器（卡片、输入框、下拉面板、菜单和表格容器）的 `border-radius` 使用 `var(--r-box)`，上限为 10px。按钮和小标签使用 `var(--r-pill)`，保留皮肤的胶囊圆角。两项变量均由 components.css 定义。
+
+## 按需出现的目的地
+
+`pages.js` 的 `optional` 列出只在外壳点名时才显示标签的目的地，目前只有 automation。原生在每条 state 消息里带 `optional` 数组（`MainPage.OptionalDestinations`），页面据此显示或收起标签；命令面板始终列出全部目的地。标签出现或消失会改变顶栏可点击区域的右边界，`WebPagesView.Refresh` 在数组变化时重新测量标题栏。对照用例不带 `optional` 时这些标签保持收起，原有页面的回归基线不受影响。
+
+## 自动化页面
+
+路由 `automation`，适配器在 `Features/Pages/AutomationPageBridge.cs`，不依赖界面的部分在 `Features/Automation/`。
+
+- 自动化由用户电脑上已有的第三方程序完成：MaaNikki（AGPL-3.0）与奇想盒 Whimbox（GPL-3.0）。仓库不包含它们的代码、资源或安装包，应用不下载、不更新它们。新增能力时保持这条边界：只通过它们公开的启动参数和本机接口交互，不搬运它们的实现。
+- 用户接受页面上的须知后才能关联程序，标签也在这之后出现。记录保存在应用数据目录的 `ExternalTools/automation.json`：接受时间、两个程序的路径与 SHA-256、上次选的 MaaNikki 配置。程序文件变化后要用户确认才继续；启动前总会重新计算哈希。这个哈希只是「程序变了」的提示，不是防篡改的封条：程序旁边的脚本和库不在其中。
+- 页面发来的动作带着它当时显示的目标（配置名、任务编号），原生在执行前按最新状态核对，对不上就只刷新页面。首次读取状态返回之前页面不画工具卡片，免得先闪一下「尚未关联」。
+- MaaNikki：只读它文件夹里的 `interface.json` 和 `config/mxu-MaaNikki.json` 来列出配置。「开始执行」用它自己的 `--autostart --instance=<配置名> [--quit-after-run]`。它没有单实例保护，检测到进程在运行时不再启动第二份。
+- MaaNikki 的 Web 界面：运行中的 MaaNikki 在本机回环地址提供 Web 界面（默认端口 12701，被占用时顺延九个）。别的同框架程序用同一个默认端口，对方自报的名字也不可信，所以 `MaaNikkiProbe` 不向端口发任何请求，而是向 Windows 查询这十个端口的监听进程（`LocalProcesses`），只认运行着已关联程序的那个进程：进程文件就是关联的文件，或者同名且内容与确认过的哈希相同；读不到文件路径的进程（权限高于启动器）按进程名认。
+- 内嵌界面：`AutomationConsolePage` 用独立的 WebView2 数据目录 `AutomationWebView2`。不开宿主对象和网页消息，权限请求一律拒绝且不记入配置；导航限制在打开时的回环地址，并且每次加载前重新核对监听进程；只有用户点击的站外链接才交给系统浏览器。WebView 在页面离开屏幕后才关闭，提前关会留下一帧黑块。
+- 奇想盒：检测到 `whimbox_app` 进程后连接它后端的 `ws://127.0.0.1:8350`（JSON-RPC 2.0），用 `plugin.list` 取工具、`session.list` 取已有会话、`task.run` / `task.stop` 发起和停止，`event.run.*` 通知更新状态与运行记录。只加入已存在的会话，不调用 `session.create`；只跟随所加入会话的任务；需要参数的工具留给奇想盒自己的界面。后端是桌面程序拉起的另一个进程，连接没有像 MaaNikki 那样绑定到监听进程，收到的内容一律按不可信文本显示。
+- 对照入口 `?mock=automation`，另有 `automation-notice`、`automation-empty`、`automation-running`、`automation-changed` 和按皮肤命名的 `automation-atelier/stitch/journal/wishstar`。
 
 ## 按标识供图
 

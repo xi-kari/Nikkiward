@@ -24,6 +24,7 @@ public sealed partial class WebPagesView : Page
     private string? _failure;
     private int _settingsRefreshQueued;
     private (string Skin, string Tone) _appearance;
+    private string _optionalTabs = "";
 
     public WebPagesView()
     {
@@ -67,6 +68,7 @@ public sealed partial class WebPagesView : Page
         _shell.ViewModel.PropertyChanged -= AppearanceChanged;
         _shell.HomeBackdrop.PropertyChanged -= AppearanceChanged;
         if (_ready) Post(new { type = "leave" });
+        Web.Opacity = 0;
         ReleaseImages();
         _page = null;
         if (_failure != null || args.SourcePageType == typeof(WebPageErrorView)) Close();
@@ -117,7 +119,15 @@ public sealed partial class WebPagesView : Page
         if (_ready && !_closed && _page != null)
         {
             _appearance = (_shell.StudioSkin, _shell.StudioTone);
-            _adapter.PostState(_page, _appearance.Skin, _appearance.Tone, json => Web.CoreWebView2.PostWebMessageAsJson(json), Fail);
+            var optional = _shell.OptionalDestinations;
+            _adapter.PostState(_page, _appearance.Skin, _appearance.Tone, json => Web.CoreWebView2.PostWebMessageAsJson(json), Fail, optional);
+            // A tab that appeared or went away moves the edge of the strip that takes clicks.
+            var tabs = string.Join(',', optional);
+            if (tabs != _optionalTabs)
+            {
+                _optionalTabs = tabs;
+                MeasureTitleBar(150);
+            }
         }
     }
 
@@ -151,6 +161,7 @@ public sealed partial class WebPagesView : Page
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsNonClientRegionSupportEnabled = true;
+            WebViewDefaults.SkipReputationLookup(core.Settings);
             core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
             core.SetVirtualHostNameToFolderMapping("wish-assets.nikkiward.invalid", _shell.EnsureWishAssetsDirectory(), CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != Address;
@@ -199,6 +210,9 @@ public sealed partial class WebPagesView : Page
         }
         if (!_ready || Field("page") != _page) return;
         var page = _page;
+        // The browser stays hidden until the page has drawn its first route. Before that it would show
+        // its loading colour and then the page in its built-in skin, each for a frame or two.
+        if (action == "shown") { Web.Opacity = 1; return; }
         if (action == "module-error")
         {
             var detail = Field("reason");

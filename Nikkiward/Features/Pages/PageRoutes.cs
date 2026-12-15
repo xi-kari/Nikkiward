@@ -5,11 +5,14 @@ namespace Nikkiward.Features.Pages;
 internal sealed record PageAdapter(string Module, string[] Actions, Func<object> State,
     Func<string, JsonElement, Task> Execute)
 {
-    internal void PostState(string page, string skin, string tone, Action<string> post, Action<string> fail)
+    // optional: destinations the top navigation shows only while the shell lists them.
+    internal void PostState(string page, string skin, string tone, Action<string> post, Action<string> fail,
+        string[]? optional = null)
     {
         try
         {
-            var message = new { type = "state", page, module = Module, skin, tone, state = State() };
+            var message = new { type = "state", page, module = Module, skin, tone,
+                optional = optional ?? Array.Empty<string>(), state = State() };
             post(JsonSerializer.Serialize(message));
         }
         catch (Exception ex)
@@ -27,7 +30,7 @@ internal static class PageRoutes
     internal static string? NavigationTag(string route) => route switch
     {
         "home" => "launcher", "journal" => "library", "wish" => "resonance",
-        "favorites" => "gallery-favorites", "gallery" or "settings" => route, _ => null
+        "favorites" => "gallery-favorites", "gallery" or "settings" or "automation" => route, _ => null
     };
 
     internal static string? NavigationDestination(JsonElement message, string? current, bool ready)

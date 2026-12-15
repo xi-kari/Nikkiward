@@ -41,9 +41,12 @@ internal static class AppearanceRuntimeContractTests
         (nameof(PageStateFailureReportsReason), PageStateFailureReportsReason),
         (nameof(SafeHomeUsesLaunchState), SafeHomeUsesLaunchState),
         (nameof(FailedPageCanRetryOrReturnHome), FailedPageCanRetryOrReturnHome),
+        (nameof(LocalPagesSkipReputationLookup), LocalPagesSkipReputationLookup),
+        (nameof(SavedLookGoesUpBeforeStartupChecks), SavedLookGoesUpBeforeStartupChecks),
         (nameof(PageNavigationBeforeState), PageNavigationBeforeState),
         (nameof(WebPageFallbackSurvivesLaterErrors), WebPageFallbackSurvivesLaterErrors),
         (nameof(WebHomeStateMatchesLauncher), WebHomeStateMatchesLauncher),
+        (nameof(HomeShowsRecheckAsChecking), HomeShowsRecheckAsChecking),
         (nameof(HomeOverlayFixtureMatchesNative), HomeOverlayFixtureMatchesNative),
         (nameof(HomeOverlayDistinguishesFailedChecks), HomeOverlayDistinguishesFailedChecks),
         (nameof(HomeOverlayShowsNativeChecks), HomeOverlayShowsNativeChecks),
@@ -810,6 +813,11 @@ internal static class AppearanceRuntimeContractTests
         foreach (var binding in new[] { "HomeLaunchLabel", "HomeLaunchEnabled", "HomeLaunchConclusion", "ProfileDisplayName", "HomeFallback" })
             Assert(view.Contains("{Binding " + binding + "}"), binding);
         Assert(view.Contains("重试新界面") && !view.Contains("nav-"), "safe home actions");
+        // Those bindings are projections the model never announces; the view re-reads them itself.
+        var code = ReadSource("Nikkiward", "Features", "Launcher", "Skins", "Cinema", "CinemaView.xaml.cs");
+        Assert(code.Contains("PropertyChanged += OnModelChanged") &&
+            code.Contains("e.PropertyName != nameof(MainPageViewModel.LaunchButtonState)") && code.Contains("DataContext = model;"),
+            "safe home follows the launch state after the first read");
         return Task.CompletedTask;
     }
 
@@ -820,6 +828,35 @@ internal static class AppearanceRuntimeContractTests
         Assert(shell.Contains("typeof(WebPageErrorView)") && shell.Contains("() => ShowWebPage(page), ShowLauncher"),
             "failure actions target the failed destination and home");
         Assert(host.Contains("NavigationCacheMode.Disabled") && host.Contains("Web.Close()"), "failed browser is retired");
+        return Task.CompletedTask;
+    }
+
+    private static Task LocalPagesSkipReputationLookup()
+    {
+        // WebView2 keeps the lookup on while any view on the same data folder still asks for it.
+        var views = Directory.EnumerateFiles(Path.Combine(FindRoot(), "Nikkiward", "Features"), "*.cs", SearchOption.AllDirectories)
+            .Select(path => (Name: Path.GetFileName(path), Source: File.ReadAllText(path)))
+            .Where(view => view.Source.Contains("CreateWithOptionsAsync") && view.Source.Contains("\"HomeWebView2\""))
+            .ToArray();
+        Assert(views.Length >= 3, "home, pages and studio share one data folder");
+        foreach (var view in views)
+            Assert(view.Source.Contains("WebViewDefaults.SkipReputationLookup("), view.Name);
+        return Task.CompletedTask;
+    }
+
+    private static Task SavedLookGoesUpBeforeStartupChecks()
+    {
+        // The saved artwork must not wait for discovery and verification: the home would open on the
+        // shipped artwork and change afterwards.
+        var host = ReadSource("Nikkiward", "MainPage.Hosting.cs");
+        var loaded = host[host.IndexOf("async void OnPageLoaded(", StringComparison.Ordinal)..host.IndexOf("void OnPageUnloaded(", StringComparison.Ordinal)];
+        var first = loaded.IndexOf("ShowSavedLookFirst(", StringComparison.Ordinal);
+        Assert(first >= 0 && first < loaded.IndexOf("await ", StringComparison.Ordinal), "saved look is applied before anything is awaited");
+        Assert(loaded.IndexOf("await RestoreAppearanceAsync(", StringComparison.Ordinal) > loaded.IndexOf("await ViewModel.InitializeAsync(", StringComparison.Ordinal),
+            "the full restore keeps its place after start-up's checks");
+        var early = host[host.IndexOf("async void ShowSavedLookFirst(", StringComparison.Ordinal)..host.IndexOf("async Task RestoreAppearanceAsync(", StringComparison.Ordinal)];
+        Assert(early.Contains("if (_savedLookShown) return;") && early.Contains("ApplyAppearanceSettings(settings);") &&
+            early.Contains("await RestoreStaticBackgroundAsync(settings, cancellationToken);"), "still part of the restore, once");
         return Task.CompletedTask;
     }
 
@@ -882,6 +919,31 @@ internal static class AppearanceRuntimeContractTests
             Assert(serialized.GetProperty("state").GetString() == kind.ToString() &&
                 serialized.GetProperty("visual").GetString() == visual, kind.ToString());
         }
+        return Task.CompletedTask;
+    }
+
+    private static Task HomeShowsRecheckAsChecking()
+    {
+        var busy = typeof(MainPageViewModel).GetField("_isBusy",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var fresh = new MainPageViewModel(new JsonUserSettingsStore(Path.GetTempPath()),
+            new WindowsInstallationInspector(), new RedactedDiagnosticReportExporter());
+        Assert(fresh.LaunchButtonState == LaunchButtonState.Checking, "a new model is still checking");
+
+        var verified = OverlaySampleModel(false);
+        Assert(verified.HomeState == LaunchButtonState.Ready, "a verified install can launch");
+        busy.SetValue(verified, true);
+        Assert(verified.LaunchButtonState == LaunchButtonState.Blocked && !verified.HomeLaunchEnabled,
+            "the gate stays closed while the install is checked again");
+        var home = WebHomeState.Create(verified, "dark", 0xffabcdef, false, []);
+        Assert(home.State == LaunchButtonState.Checking && home.Visual == "checking" && home.Busy && !home.Enabled &&
+            home.LaunchLabel == LaunchButtonState.Checking.Label() && home.Detail == fresh.LaunchButtonDetail,
+            "the home pages read that moment as a check, in the gate's own words");
+
+        var refused = OverlaySampleModel(true);
+        busy.SetValue(refused, true);
+        Assert(refused.HomeState == refused.LaunchButtonState && refused.HomeState != LaunchButtonState.Checking &&
+            refused.HomeLaunchDetail == refused.LaunchButtonDetail, "a failed install keeps its verdict meanwhile");
         return Task.CompletedTask;
     }
 

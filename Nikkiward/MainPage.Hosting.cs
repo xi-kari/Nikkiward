@@ -30,6 +30,7 @@ public sealed partial class MainPage
     {
         if (_hostedLauncherPage is { } previousLauncherPage)
         {
+            _webHomeAway = previousLauncherPage.WebHome != null;
             UnsubscribeLauncherPage(previousLauncherPage);
         }
 
@@ -140,6 +141,7 @@ public sealed partial class MainPage
         _launchStateTimer.Start();
 
         RefreshOnArtSurfaceRegistration();
+        ShowSavedLookFirst(currentCancellation.Token);
 
         try
         {
@@ -187,6 +189,7 @@ public sealed partial class MainPage
         LauncherBackground.MotionPlaybackFailed -= OnMotionPlaybackFailed;
         _lifetimeCancellation?.Cancel();
         _plannerTimer?.Stop();
+        ReleaseAutomation();
         StopPlayTime();
         _launchStateTimer?.Stop();
         var shellNavigationCancellation = Interlocked.Exchange(
@@ -225,6 +228,33 @@ public sealed partial class MainPage
         catch (Exception ex)
         {
             ViewModel.ReportUiError($"视频背景恢复失败：{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private bool _savedLookShown;
+
+    // The saved settings are read before the window exists, so the chosen artwork and look can be up
+    // from the start. RestoreAppearanceAsync runs after discovery and verification; left to it alone,
+    // the home opens on the shipped artwork and changes to the chosen one most of a second later.
+    // This is the still part of that pass. The pass itself still runs, starts video and Wallpaper Engine
+    // backgrounds, and reports what fails, so an exception here is dropped rather than reported twice.
+    private async void ShowSavedLookFirst(CancellationToken cancellationToken)
+    {
+        // Only on the first load: later the look is already up, and stopping a playing video here
+        // would make that pass start it over.
+        if (_savedLookShown) return;
+        _savedLookShown = true;
+#if DEBUG
+        if (HomePreview.Art != null) return;
+#endif
+        try
+        {
+            var settings = ViewModel.AppearanceSettings;
+            ApplyAppearanceSettings(settings);
+            await RestoreStaticBackgroundAsync(settings, cancellationToken);
+        }
+        catch (Exception)
+        {
         }
     }
 

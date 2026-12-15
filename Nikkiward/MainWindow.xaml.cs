@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
 
         var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         _nativeWindowRuntime = new NativeWindowRuntime(windowHandle);
+        RevealWhenDrawn(windowHandle);
         _tray = new WindowTray(enabled =>
         {
             _nativeWindowRuntime.SetTrayEnabled(enabled);
@@ -420,6 +421,48 @@ public sealed partial class MainWindow : Window
             // the window shown but behind the game; nothing to recover.
         }
     }
+
+    /// <summary>
+    /// A new window is on screen before its first content is, and shows white in between. Cloaked, it is
+    /// open and focusable but not painted, until the compositor has shown that first content.
+    /// </summary>
+    private void RevealWhenDrawn(IntPtr windowHandle)
+    {
+        const int cloak = 13; // DWMWA_CLOAK
+        int on = 1;
+        if (DwmSetWindowAttribute(windowHandle, cloak, ref on, sizeof(int)) != 0) return;
+
+        var late = DispatcherQueue.CreateTimer();
+        late.Interval = TimeSpan.FromSeconds(1);
+        void Reveal()
+        {
+            late.Stop();
+            int off = 0;
+            DwmSetWindowAttribute(windowHandle, cloak, ref off, sizeof(int));
+        }
+        void OnRendered(object? sender, Microsoft.UI.Xaml.Media.RenderedEventArgs args)
+        {
+            if (!RootFrame.IsLoaded) return;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= OnRendered;
+            // The frame just drawn reaches the screen one or two compositor passes later.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                DwmFlush();
+                DwmFlush();
+                Reveal();
+            });
+        }
+        // A window that starts hidden draws nothing; the timer keeps it from staying cloaked.
+        late.Tick += (_, _) => Reveal();
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += OnRendered;
+        late.Start();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr windowHandle, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr windowHandle);
