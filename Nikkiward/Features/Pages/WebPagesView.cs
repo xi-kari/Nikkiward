@@ -67,6 +67,7 @@ public sealed partial class WebPagesView : Page
         _shell.ViewModel.PropertyChanged -= AppearanceChanged;
         _shell.HomeBackdrop.PropertyChanged -= AppearanceChanged;
         if (_ready) Post(new { type = "leave" });
+        Web.Opacity = 0;
         ReleaseImages();
         _page = null;
         if (_failure != null || args.SourcePageType == typeof(WebPageErrorView)) Close();
@@ -200,6 +201,9 @@ public sealed partial class WebPagesView : Page
         }
         if (!_ready || Field("page") != _page) return;
         var page = _page;
+        // The browser stays hidden until the page has drawn its first route. Before that it would show
+        // its loading colour and then the page in its built-in skin, each for a frame or two.
+        if (action == "shown") { Web.Opacity = 1; return; }
         if (action == "module-error")
         {
             var detail = Field("reason");

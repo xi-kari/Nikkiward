@@ -85,6 +85,8 @@ async function receivePage(message) {
       if (b.dataset.route === page) b.setAttribute('aria-current','page');
       else b.removeAttribute('aria-current');
     });
+    // The window keeps this page hidden until it has been drawn in the right skin.
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (ticket === generation) send('shown'); }));
   } catch (failure) {
     if (ticket !== generation) return;
     bridge?.postMessage({page,action:'module-error',reason:failure.message});
