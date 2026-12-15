@@ -30,6 +30,7 @@ public sealed partial class MainPage
     {
         if (_hostedLauncherPage is { } previousLauncherPage)
         {
+            _webHomeAway = previousLauncherPage.WebHome != null;
             UnsubscribeLauncherPage(previousLauncherPage);
         }
 

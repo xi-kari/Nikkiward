@@ -87,9 +87,11 @@ public sealed partial class MainPage
             return;
         }
 
+        // The web home is not drawn until the entrance transition is almost over, which leaves the window
+        // blank for the first part of it. It is swapped in directly; the native safe-mode home still animates.
         ContentFrame.Navigate(
             typeof(LauncherPage),
             new LauncherNavigationContext(ViewModel),
-            AppearanceRuntimeValues.CreateNavigationTransitionInfo());
+            _webHomeAway ? new SuppressNavigationTransitionInfo() : AppearanceRuntimeValues.CreateNavigationTransitionInfo());
     }
 }

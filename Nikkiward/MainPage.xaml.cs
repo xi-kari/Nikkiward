@@ -60,6 +60,8 @@ public sealed partial class MainPage : Page
     private string? _manualChannelStoreRootPath;
     private CancellationTokenSource? _shellNavigationDebounceCancellation;
     private LauncherPage? _hostedLauncherPage;
+    // Whether the home page waiting off screen is a web page. _hostedLauncherPage is null while it is away.
+    private bool _webHomeAway;
     private JournalPage? _hostedJournalPage;
     private bool _journalSyncInProgress;
     private bool _resonanceSyncInProgress;
