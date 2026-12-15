@@ -85,6 +85,7 @@ internal static class Program
             .Concat(WishHistoryDomainTests.All)
             .Concat(UpdateReleaseTests.All)
             .Concat(SettingsPageTests.All)
+            .Concat(AutomationTests.All)
             .ToArray();
 
         var currentMachine = args.Contains("--current-machine", StringComparer.Ordinal);

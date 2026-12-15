@@ -15,7 +15,8 @@ public sealed partial class MainPage
         try
         {
             _pageAdapters ??= PageRoutes.Register(("wish", WishPageAdapter()), ("journal", JournalPageAdapter()),
-                ("settings", SettingsPageAdapter()), ("gallery", GalleryPageAdapter(false)), ("favorites", GalleryPageAdapter(true)));
+                ("settings", SettingsPageAdapter()), ("gallery", GalleryPageAdapter(false)), ("favorites", GalleryPageAdapter(true)),
+                ("automation", AutomationPageAdapter()));
             var adapter = _pageAdapters[page];
             if (CurrentWebPage == null && !ContentFrame.Navigate(typeof(WebPagesView)))
                 throw new InvalidOperationException("无法打开功能页面宿主。");

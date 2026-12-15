@@ -24,6 +24,7 @@ public sealed partial class WebPagesView : Page
     private string? _failure;
     private int _settingsRefreshQueued;
     private (string Skin, string Tone) _appearance;
+    private string _optionalTabs = "";
 
     public WebPagesView()
     {
@@ -118,7 +119,15 @@ public sealed partial class WebPagesView : Page
         if (_ready && !_closed && _page != null)
         {
             _appearance = (_shell.StudioSkin, _shell.StudioTone);
-            _adapter.PostState(_page, _appearance.Skin, _appearance.Tone, json => Web.CoreWebView2.PostWebMessageAsJson(json), Fail);
+            var optional = _shell.OptionalDestinations;
+            _adapter.PostState(_page, _appearance.Skin, _appearance.Tone, json => Web.CoreWebView2.PostWebMessageAsJson(json), Fail, optional);
+            // A tab that appeared or went away moves the edge of the strip that takes clicks.
+            var tabs = string.Join(',', optional);
+            if (tabs != _optionalTabs)
+            {
+                _optionalTabs = tabs;
+                MeasureTitleBar(150);
+            }
         }
     }
 

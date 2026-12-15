@@ -52,6 +52,7 @@ public sealed class SettingsMaintenanceService
         ProtectionSettingsRecord,
         "Gallery/ProtectedFavorites/manifest.json",
         "ExternalTools/nikkigallery.json",
+        "ExternalTools/automation.json",
         "Plugins/nikkiward.photo-album-importer/plugin.json",
     ];
 
