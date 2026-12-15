@@ -812,6 +812,11 @@ internal static class AppearanceRuntimeContractTests
         foreach (var binding in new[] { "HomeLaunchLabel", "HomeLaunchEnabled", "HomeLaunchConclusion", "ProfileDisplayName", "HomeFallback" })
             Assert(view.Contains("{Binding " + binding + "}"), binding);
         Assert(view.Contains("重试新界面") && !view.Contains("nav-"), "safe home actions");
+        // Those bindings are projections the model never announces; the view re-reads them itself.
+        var code = ReadSource("Nikkiward", "Features", "Launcher", "Skins", "Cinema", "CinemaView.xaml.cs");
+        Assert(code.Contains("PropertyChanged += OnModelChanged") &&
+            code.Contains("e.PropertyName != nameof(MainPageViewModel.LaunchButtonState)") && code.Contains("DataContext = model;"),
+            "safe home follows the launch state after the first read");
         return Task.CompletedTask;
     }
 
