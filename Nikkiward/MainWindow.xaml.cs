@@ -29,6 +29,9 @@ public sealed partial class MainWindow : Window
     private readonly WindowTray _tray;
     private bool _allowClose;
     private bool _exitPending;
+    // Once the window has closed, AppWindow is gone. Work the page queued or was still awaiting
+    // before that arrives afterwards all the same, most of all when the window closes during start-up.
+    private bool _closed;
     private Task _placementSave = Task.CompletedTask;
 
     public event EventHandler<NativeWindowActivationChangedEventArgs>? ForegroundActivationChanged
@@ -115,6 +118,7 @@ public sealed partial class MainWindow : Window
 
     public void ApplyCaptionButtonPolarity(ArtPreferredTheme artworkTheme)
     {
+        if (_closed) return;
         var foreground = artworkTheme == ArtPreferredTheme.Dark
             ? Windows.UI.Color.FromArgb(0xFF, 0xF7, 0xF2, 0xEA)
             : Windows.UI.Color.FromArgb(0xFF, 0x24, 0x1E, 0x1B);
@@ -242,11 +246,14 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        _closed = true;
         if (_mainPage is not null)
         {
             _mainPage.ViewModel.AfterLaunchWindowRequested -= OnAfterLaunchWindowRequested;
+            _mainPage.TitleBarPassthroughChanged -= OnTitleBarPassthroughChanged;
         }
 
+        RootFrame.SizeChanged -= OnRootFrameSizeChanged;
         AppWindow.Changed -= OnWindowMetricsChanged;
         if (RootFrame.XamlRoot is { } root) root.Changed -= OnRootMetricsChanged;
         _nativeWindowRuntime.ShowWindowRequested -= OnNativeShowWindowRequested;
@@ -287,7 +294,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void UpdateTitleBarPassthroughRegion()
     {
-        if (_nonClientPointerSource is null || _mainPage?.XamlRoot is not { } root)
+        if (_closed || _nonClientPointerSource is null || _mainPage?.XamlRoot is not { } root)
         {
             return;
         }

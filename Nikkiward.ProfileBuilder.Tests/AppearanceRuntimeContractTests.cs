@@ -43,6 +43,7 @@ internal static class AppearanceRuntimeContractTests
         (nameof(FailedPageCanRetryOrReturnHome), FailedPageCanRetryOrReturnHome),
         (nameof(LocalPagesSkipReputationLookup), LocalPagesSkipReputationLookup),
         (nameof(SavedLookGoesUpBeforeStartupChecks), SavedLookGoesUpBeforeStartupChecks),
+        (nameof(WindowIgnoresPageWorkAfterClose), WindowIgnoresPageWorkAfterClose),
         (nameof(PageNavigationBeforeState), PageNavigationBeforeState),
         (nameof(WebPageFallbackSurvivesLaterErrors), WebPageFallbackSurvivesLaterErrors),
         (nameof(WebHomeStateMatchesLauncher), WebHomeStateMatchesLauncher),
@@ -857,6 +858,25 @@ internal static class AppearanceRuntimeContractTests
         var early = host[host.IndexOf("async void ShowSavedLookFirst(", StringComparison.Ordinal)..host.IndexOf("async Task RestoreAppearanceAsync(", StringComparison.Ordinal)];
         Assert(early.Contains("if (_savedLookShown) return;") && early.Contains("ApplyAppearanceSettings(settings);") &&
             early.Contains("await RestoreStaticBackgroundAsync(settings, cancellationToken);"), "still part of the restore, once");
+        return Task.CompletedTask;
+    }
+
+    private static Task WindowIgnoresPageWorkAfterClose()
+    {
+        // What the page queued or was awaiting before the window closed still runs afterwards, and
+        // AppWindow is gone by then. Closing within the first second of start-up used to end in a crash.
+        var window = ReadSource("Nikkiward", "MainWindow.xaml.cs");
+        string Part(string from, string to) =>
+            window[window.IndexOf(from, StringComparison.Ordinal)..window.IndexOf(to, StringComparison.Ordinal)];
+        var closing = Part("void OnWindowClosed(", "void OnWindowMetricsChanged(");
+        Assert(closing.Contains("_closed = true;") &&
+            closing.Contains("_mainPage.TitleBarPassthroughChanged -= OnTitleBarPassthroughChanged;") &&
+            closing.Contains("RootFrame.SizeChanged -= OnRootFrameSizeChanged;"), "closing marks the window and lets go of the page");
+        var polarity = Part("void ApplyCaptionButtonPolarity(", "internal void Open(");
+        var guard = polarity.IndexOf("if (_closed) return;", StringComparison.Ordinal);
+        Assert(guard >= 0 && guard < polarity.IndexOf("AppWindow.TitleBar", StringComparison.Ordinal), "caption colours are left alone after close");
+        Assert(Part("void UpdateTitleBarPassthroughRegion()", "private int CaptionWidth(").Contains("if (_closed ||"),
+            "drag regions are left alone after close");
         return Task.CompletedTask;
     }
 
