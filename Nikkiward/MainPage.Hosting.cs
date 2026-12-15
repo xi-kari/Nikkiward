@@ -187,6 +187,7 @@ public sealed partial class MainPage
         LauncherBackground.MotionPlaybackFailed -= OnMotionPlaybackFailed;
         _lifetimeCancellation?.Cancel();
         _plannerTimer?.Stop();
+        ReleaseAutomation();
         StopPlayTime();
         _launchStateTimer?.Stop();
         var shellNavigationCancellation = Interlocked.Exchange(

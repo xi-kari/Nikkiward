@@ -72,6 +72,7 @@ public sealed partial class MainPage
             case "gallery": ShowWebPage("gallery"); break;
             case "gallery-favorites": ShowWebPage("favorites"); break;
             case "resonance": ShowWebPage("wish"); break;
+            case "automation": ShowWebPage("automation"); break;
             case "settings": ShowSettingsPage(); break;
             default: return Task.CompletedTask;
         }

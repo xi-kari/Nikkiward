@@ -93,6 +93,7 @@
         function save(field,value,section = active) { action(section,'change',{field,value:String(value)}); }
         const ui = {
           element, row, button, action, check, save, go, showChannelTools, entering: renderedSection !== active,
+          navigate: to => send('navigate',{to}),
           command(label,caption,op,description,disabled = false) {
             const control = button(caption,() => action(active,op));
             control.disabled = disabled;

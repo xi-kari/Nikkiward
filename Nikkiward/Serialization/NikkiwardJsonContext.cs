@@ -14,6 +14,7 @@ namespace Nikkiward.Serialization;
 [JsonSerializable(typeof(GalleryAnnotationSnapshot))]
 [JsonSerializable(typeof(GalleryFavoriteProtectionPreferences))]
 [JsonSerializable(typeof(NikkiGalleryToolRegistration))]
+[JsonSerializable(typeof(Nikkiward.Features.Automation.AutomationDocument))]
 [JsonSerializable(typeof(AppearanceSettings))]
 [JsonSerializable(typeof(GeneralSettings))]
 [JsonSerializable(typeof(DownloadSettings))]

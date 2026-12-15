@@ -1,7 +1,9 @@
 const bridge = window.chrome?.webview;
 const modules = new Map(), assets = new Map();
 const root = document.querySelector('#page'), error = document.querySelector('#error');
-const destinations = {home:'启动', gallery:'相册', favorites:'收藏', journal:'手账', wish:'共鸣', settings:'设置'};
+const destinations = {home:'启动', gallery:'相册', favorites:'收藏', journal:'手账', wish:'共鸣', automation:'自动化', settings:'设置'};
+// These get a tab only while the shell lists them; the command panel always reaches them.
+const optional = ['automation'];
 let active, pending, generation = 0;
 function registerPage(name, module) { modules.set(name, module); }
 function asset(tag, url) {
@@ -22,6 +24,7 @@ for (const [to, label] of Object.entries(destinations)) {
   const b = document.createElement('button');
   b.textContent = label;
   b.dataset.route = to;
+  b.hidden = optional.includes(to);
   b.onclick = () => navigate(to);
   document.querySelector('.nav').append(b);
 }
@@ -59,6 +62,9 @@ async function receivePage(message) {
   document.documentElement.dataset.skin = skin;
   document.documentElement.dataset.tone = tone;
   if (message.type === 'appearance') return;
+  if (Array.isArray(message.optional)) document.querySelectorAll('.nav button').forEach(b => {
+    if (optional.includes(b.dataset.route)) b.hidden = !message.optional.includes(b.dataset.route);
+  });
   if (active?.page === page) {
     error.hidden = true;
     try { active.update(state); }
