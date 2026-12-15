@@ -72,6 +72,7 @@ internal sealed class PhotoStudioView : Grid
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsNonClientRegionSupportEnabled = true;
+            WebViewDefaults.SkipReputationLookup(core.Settings);
             core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != Page;
             core.FrameNavigationStarting += (_, e) => e.Cancel = true;

@@ -151,6 +151,7 @@ public sealed partial class WebPagesView : Page
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsNonClientRegionSupportEnabled = true;
+            WebViewDefaults.SkipReputationLookup(core.Settings);
             core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
             core.SetVirtualHostNameToFolderMapping("wish-assets.nikkiward.invalid", _shell.EnsureWishAssetsDirectory(), CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != Address;

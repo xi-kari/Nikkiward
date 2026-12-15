@@ -41,6 +41,7 @@ internal static class AppearanceRuntimeContractTests
         (nameof(PageStateFailureReportsReason), PageStateFailureReportsReason),
         (nameof(SafeHomeUsesLaunchState), SafeHomeUsesLaunchState),
         (nameof(FailedPageCanRetryOrReturnHome), FailedPageCanRetryOrReturnHome),
+        (nameof(LocalPagesSkipReputationLookup), LocalPagesSkipReputationLookup),
         (nameof(PageNavigationBeforeState), PageNavigationBeforeState),
         (nameof(WebPageFallbackSurvivesLaterErrors), WebPageFallbackSurvivesLaterErrors),
         (nameof(WebHomeStateMatchesLauncher), WebHomeStateMatchesLauncher),
@@ -820,6 +821,19 @@ internal static class AppearanceRuntimeContractTests
         Assert(shell.Contains("typeof(WebPageErrorView)") && shell.Contains("() => ShowWebPage(page), ShowLauncher"),
             "failure actions target the failed destination and home");
         Assert(host.Contains("NavigationCacheMode.Disabled") && host.Contains("Web.Close()"), "failed browser is retired");
+        return Task.CompletedTask;
+    }
+
+    private static Task LocalPagesSkipReputationLookup()
+    {
+        // WebView2 keeps the lookup on while any view on the same data folder still asks for it.
+        var views = Directory.EnumerateFiles(Path.Combine(FindRoot(), "Nikkiward", "Features"), "*.cs", SearchOption.AllDirectories)
+            .Select(path => (Name: Path.GetFileName(path), Source: File.ReadAllText(path)))
+            .Where(view => view.Source.Contains("CreateWithOptionsAsync") && view.Source.Contains("\"HomeWebView2\""))
+            .ToArray();
+        Assert(views.Length >= 3, "home, pages and studio share one data folder");
+        foreach (var view in views)
+            Assert(view.Source.Contains("WebViewDefaults.SkipReputationLookup("), view.Name);
         return Task.CompletedTask;
     }
 

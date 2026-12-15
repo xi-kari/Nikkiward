@@ -95,6 +95,7 @@ internal sealed class WebHomeView : UserControl, IDisposable
             settings.IsGeneralAutofillEnabled = false;
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsNonClientRegionSupportEnabled = true;
+            WebViewDefaults.SkipReputationLookup(settings);
 #if !DEBUG
             settings.AreDevToolsEnabled = false;
             settings.AreBrowserAcceleratorKeysEnabled = false;
