@@ -24,6 +24,7 @@ internal static class AutomationTests
         ("a Whimbox run that ended before its answer is not shown as running", WhimboxEndBeforeAnswer),
         ("the Whimbox link reports a missing or lost backend as offline", WhimboxOffline),
         ("the Whimbox link recovers from a backend that leaves mid-handshake", WhimboxHandshakeRaces),
+        ("the Whimbox link keeps what the backend announces mid-handshake", WhimboxHandshakeNews),
         ("automation buttons follow what is safe right now", PageRules),
         ("the automation page state serializes for the page", PageStateSerializes),
         ("automation is a routed destination with an optional tab", RouteAndOptionalTab),
@@ -443,6 +444,43 @@ internal static class AutomationTests
         Require(await retried.ConnectAsync(), "the next one is not locked out");
     }
 
+    private static async Task WhimboxHandshakeNews()
+    {
+        // The session's task ends right after the backend answered that the session was busy, while the
+        // link is still joining. Nothing later says the session is free again, so that word must be kept.
+        for (var round = 0; round < 20; round++)
+        {
+            var socket = new FakeSocket
+            {
+                Sessions = """[{"session_id":"sess_default","name":"default","profile":"default","state":"RUNNING"}]""",
+                AnnounceAfter = ("session.list", "event.session.state", new { session_id = "sess_default", state = "IDLE" }),
+            };
+            await using var link = new WhimboxLink(_ => Task.FromResult<IRpcSocket>(socket));
+            Require(await link.ConnectAsync(), "connected");
+            await Until(() => !link.Snapshot().SessionBusy, "a session that became free during the handshake is shown as free");
+            await link.RunAsync(WhimboxLink.OneDragon);
+            Require(link.Snapshot().Run is { TaskId: "task_1" }, "and a run can be started in it");
+        }
+
+        // A run that was already going when the link joined is shown from the lines announced meanwhile.
+        var busy = new FakeSocket
+        {
+            Sessions = """[{"session_id":"sess_default","name":"default","profile":"default","state":"RUNNING"}]""",
+            AnnounceAfter = ("plugin.list", "event.run.status", new { session_id = "sess_default", task_id = "task_7", source = "task", phase = "running", tool_id = "nikki.dig" }),
+        };
+        await using var joined = new WhimboxLink(_ => Task.FromResult<IRpcSocket>(busy));
+        Require(await joined.ConnectAsync(), "connected to a busy backend");
+        Require(joined.Snapshot() is { SessionBusy: true, Run: { TaskId: "task_7", ToolId: "nikki.dig" } }, "the run announced during the handshake is followed");
+
+        // What a failed handshake heard is not carried into the next one.
+        var sockets = new Queue<FakeSocket>([
+            new FakeSocket { BadAnswerTo = "session.list", AnnounceAfter = ("plugin.list", "event.session.state", new { session_id = "sess_default", state = "RUNNING" }) },
+            new FakeSocket()]);
+        await using var retried = new WhimboxLink(_ => Task.FromResult<IRpcSocket>(sockets.Dequeue()));
+        Require(!await retried.ConnectAsync(), "the first handshake fails");
+        Require(await retried.ConnectAsync() && retried.Snapshot() is { SessionBusy: false, Run: null }, "the second starts clean");
+    }
+
     private static Task PageRules()
     {
         var ready = new AutomationToolState(AutomationToolStatus.Ready, @"D:\Tools\MaaNikki\MaaNikki.exe", "0.9.52");
@@ -632,6 +670,9 @@ internal static class AutomationTests
         /// <summary>Answers wait until this completes.</summary>
         public TaskCompletionSource? Hold { get; init; }
 
+        /// <summary>Right behind the answer to this method, the backend announces this.</summary>
+        public (string Method, string Event, object Parameters)? AnnounceAfter { get; init; }
+
         public bool Disposed { get; private set; }
 
         public JsonElement[] Sent
@@ -690,6 +731,7 @@ internal static class AutomationTests
                 _ => "null",
             };
             Answer($$"""{"jsonrpc":"2.0","id":{{id}},"result":{{result}}}""");
+            if (AnnounceAfter is { } news && news.Method == method) Notify(news.Event, news.Parameters);
             if (method == CloseAfter) Close();
             return Task.CompletedTask;
         }

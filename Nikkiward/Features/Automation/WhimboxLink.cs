@@ -227,6 +227,7 @@ internal sealed class WhimboxLink : IAsyncDisposable
     internal static readonly Uri Endpoint = new("ws://127.0.0.1:8350");
     private const int LogLines = 200;
     private const int MaxTools = 300;
+    private const int MaxHeardWhileJoining = 256;
     private readonly Func<CancellationToken, Task<IRpcSocket>> _connect;
     private readonly TimeSpan _reply;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -234,6 +235,9 @@ internal sealed class WhimboxLink : IAsyncDisposable
     private readonly Queue<string> _log = new();
     private readonly Queue<string> _ended = new();
     private JsonRpcConnection? _rpc;
+    // What the backend announced while a connection was still asking its first questions, oldest first.
+    // Not null only during that time.
+    private Queue<(string Method, JsonElement Parameters)>? _heardWhileJoining;
     private WhimboxTool[] _tools = [];
     private WhimboxRun? _run;
     private string? _sessionId;
@@ -271,6 +275,7 @@ internal sealed class WhimboxLink : IAsyncDisposable
             JsonRpcConnection? rpc = null;
             try
             {
+                lock (_gate) _heardWhileJoining = new();
                 rpc = new JsonRpcConnection(await _connect(cancellationToken), Notified, Closed);
                 await rpc.CallAsync("health", null, _reply, cancellationToken);
                 var tools = ParseTools(await rpc.CallAsync("plugin.list", null, _reply, cancellationToken));
@@ -280,6 +285,10 @@ internal sealed class WhimboxLink : IAsyncDisposable
                     // The backend can leave, or this link be released, while the last answer is still on its way here.
                     if (rpc.IsClosed || _disposed) return false;
                     (_rpc, _tools, _sessionId, _sessionBusy, _run) = (rpc, tools, session, busy, null);
+                    // A session that changed while those answers were on their way announced it only once.
+                    // Read in order after the answers, those words leave the state as it is now.
+                    foreach (var (method, parameters) in _heardWhileJoining!) Apply(method, parameters);
+                    _heardWhileJoining = null;
                     rpc = null;
                 }
 
@@ -294,6 +303,7 @@ internal sealed class WhimboxLink : IAsyncDisposable
             }
             finally
             {
+                lock (_gate) _heardWhileJoining = null;
                 if (rpc is not null) await rpc.DisposeAsync();
             }
         }
@@ -396,49 +406,68 @@ internal sealed class WhimboxLink : IAsyncDisposable
         if (parameters.ValueKind != JsonValueKind.Object) return;
         lock (_gate)
         {
-            // Only the published connection speaks for the backend, and only about the session this page joined.
-            var session = Text(parameters, "session_id");
-            if (_rpc != connection || (_sessionId is not null && session is not null && session != _sessionId)) return;
-            switch (method)
+            // Only the published connection speaks for the backend.
+            if (_rpc != connection)
             {
-                case "event.run.log":
-                    if (Text(parameters, "message") is not { Length: > 0 } line) return;
-                    Append(line);
-                    break;
-                case "event.error":
-                    if (Text(parameters, "message") is not { Length: > 0 } failure) return;
-                    Append("出错：" + failure);
-                    break;
-                case "event.session.state" when session is not null:
-                    var closed = Text(parameters, "state") == "CLOSED";
-                    if (closed && _sessionId is null) return;
-                    (_sessionId, _sessionBusy) = closed ? (null, false) : (session, Text(parameters, "state") == "RUNNING");
-                    break;
-                case "event.run.status" when Text(parameters, "source") == "task":
-                    if ((Text(parameters, "task_id") ?? Text(parameters, "run_id")) is not { Length: > 0 } task || _ended.Contains(task)) return;
-                    var phase = Text(parameters, "phase") ?? "";
-                    if (phase is "completed" or "cancelled" or "error")
-                    {
-                        _ended.Enqueue(task);
-                        while (_ended.Count > 16) _ended.Dequeue();
-                        if (_run is null || _run.TaskId == task) _run = null;
-                        Append(phase switch
-                        {
-                            "completed" => "任务已完成。",
-                            "cancelled" => "任务已停止。",
-                            _ => "任务出错：" + (Text(parameters, "error") ?? "奇想盒没有给出原因"),
-                        });
-                    }
-                    else
-                    {
-                        _run = new(task, Text(parameters, "tool_id") ?? _run?.ToolId ?? "", phase);
-                    }
-                    break;
-                default:
-                    return;
+                // The one still joining is heard out once it is published. Only one joins at a time, and
+                // the connection before it has stopped reading by then.
+                if (_rpc is null && _heardWhileJoining is { } heard)
+                {
+                    if (heard.Count == MaxHeardWhileJoining) heard.Dequeue();
+                    heard.Enqueue((method, parameters));
+                }
+                return;
             }
+
+            if (!Apply(method, parameters)) return;
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Takes in one announcement. Called with the gate held; false when it changed nothing.</summary>
+    private bool Apply(string method, JsonElement parameters)
+    {
+        // Only about the session this page joined.
+        var session = Text(parameters, "session_id");
+        if (_sessionId is not null && session is not null && session != _sessionId) return false;
+        switch (method)
+        {
+            case "event.run.log":
+                if (Text(parameters, "message") is not { Length: > 0 } line) return false;
+                Append(line);
+                return true;
+            case "event.error":
+                if (Text(parameters, "message") is not { Length: > 0 } failure) return false;
+                Append("出错：" + failure);
+                return true;
+            case "event.session.state" when session is not null:
+                var closed = Text(parameters, "state") == "CLOSED";
+                if (closed && _sessionId is null) return false;
+                (_sessionId, _sessionBusy) = closed ? (null, false) : (session, Text(parameters, "state") == "RUNNING");
+                return true;
+            case "event.run.status" when Text(parameters, "source") == "task":
+                if ((Text(parameters, "task_id") ?? Text(parameters, "run_id")) is not { Length: > 0 } task || _ended.Contains(task)) return false;
+                var phase = Text(parameters, "phase") ?? "";
+                if (phase is "completed" or "cancelled" or "error")
+                {
+                    _ended.Enqueue(task);
+                    while (_ended.Count > 16) _ended.Dequeue();
+                    if (_run is null || _run.TaskId == task) _run = null;
+                    Append(phase switch
+                    {
+                        "completed" => "任务已完成。",
+                        "cancelled" => "任务已停止。",
+                        _ => "任务出错：" + (Text(parameters, "error") ?? "奇想盒没有给出原因"),
+                    });
+                }
+                else
+                {
+                    _run = new(task, Text(parameters, "tool_id") ?? _run?.ToolId ?? "", phase);
+                }
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void Closed(JsonRpcConnection connection)
