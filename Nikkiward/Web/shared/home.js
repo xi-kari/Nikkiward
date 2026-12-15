@@ -136,6 +136,21 @@ function updateClock(s) {
   },60000-ms%60000);
 }
 
+// The window shows this page as soon as it hears "ready". Until now the page has drawn nothing but its
+// background, so answering before the first real frame is on screen made the window show that blank frame.
+// A page the window keeps hidden is never painted, hence the timer.
+function firstFrameShown() {
+  return new Promise(shown => {
+    const timer = setTimeout(shown, 400);
+    new PerformanceObserver((list, observer) => {
+      if (!list.getEntriesByName('first-contentful-paint').length) return;
+      observer.disconnect();
+      clearTimeout(timer);
+      shown();
+    }).observe({type:'paint', buffered:true});
+  });
+}
+
 async function show(state) {
   const root = document.documentElement;
   if (state.skin) root.dataset.skin = state.skin;
@@ -158,14 +173,17 @@ async function show(state) {
     if (state !== currentState) return;
     win.classList.remove('pending');
     if (!bridge) document.getAnimations().forEach(animation => { animation.pause(); animation.currentTime = 0; });
-    bridge?.postMessage('ready');
-    if (window.panelSample) {
-      planner.open('check',window.panelEdit);
-      await document.fonts.ready;
-    }
     if (!state.still) {
       win.classList.add('enter');
       setTimeout(() => win.classList.remove('enter'), 3200);
+    }
+    if (bridge) {
+      await firstFrameShown();
+      bridge.postMessage('ready');
+    }
+    if (window.panelSample) {
+      planner.open('check',window.panelEdit);
+      await document.fonts.ready;
     }
   } else {
     try { await ready; }
