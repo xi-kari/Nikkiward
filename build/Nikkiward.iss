@@ -1,7 +1,7 @@
 #define ProductName "Nikkiward"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-preview.7"
+  #define MyAppVersion "0.1.0-preview.8"
 #endif
 
 #ifndef MyVersionInfoVersion
