@@ -42,6 +42,7 @@ internal static class AppearanceRuntimeContractTests
         (nameof(SafeHomeUsesLaunchState), SafeHomeUsesLaunchState),
         (nameof(FailedPageCanRetryOrReturnHome), FailedPageCanRetryOrReturnHome),
         (nameof(LocalPagesSkipReputationLookup), LocalPagesSkipReputationLookup),
+        (nameof(SavedLookGoesUpBeforeStartupChecks), SavedLookGoesUpBeforeStartupChecks),
         (nameof(PageNavigationBeforeState), PageNavigationBeforeState),
         (nameof(WebPageFallbackSurvivesLaterErrors), WebPageFallbackSurvivesLaterErrors),
         (nameof(WebHomeStateMatchesLauncher), WebHomeStateMatchesLauncher),
@@ -840,6 +841,22 @@ internal static class AppearanceRuntimeContractTests
         Assert(views.Length >= 3, "home, pages and studio share one data folder");
         foreach (var view in views)
             Assert(view.Source.Contains("WebViewDefaults.SkipReputationLookup("), view.Name);
+        return Task.CompletedTask;
+    }
+
+    private static Task SavedLookGoesUpBeforeStartupChecks()
+    {
+        // The saved artwork must not wait for discovery and verification: the home would open on the
+        // shipped artwork and change afterwards.
+        var host = ReadSource("Nikkiward", "MainPage.Hosting.cs");
+        var loaded = host[host.IndexOf("async void OnPageLoaded(", StringComparison.Ordinal)..host.IndexOf("void OnPageUnloaded(", StringComparison.Ordinal)];
+        var first = loaded.IndexOf("ShowSavedLookFirst(", StringComparison.Ordinal);
+        Assert(first >= 0 && first < loaded.IndexOf("await ", StringComparison.Ordinal), "saved look is applied before anything is awaited");
+        Assert(loaded.IndexOf("await RestoreAppearanceAsync(", StringComparison.Ordinal) > loaded.IndexOf("await ViewModel.InitializeAsync(", StringComparison.Ordinal),
+            "the full restore keeps its place after start-up's checks");
+        var early = host[host.IndexOf("async void ShowSavedLookFirst(", StringComparison.Ordinal)..host.IndexOf("async Task RestoreAppearanceAsync(", StringComparison.Ordinal)];
+        Assert(early.Contains("if (_savedLookShown) return;") && early.Contains("ApplyAppearanceSettings(settings);") &&
+            early.Contains("await RestoreStaticBackgroundAsync(settings, cancellationToken);"), "still part of the restore, once");
         return Task.CompletedTask;
     }
 
